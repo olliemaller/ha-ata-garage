@@ -26,7 +26,7 @@ class AtaDoorEntity(CoordinatorEntity[AtaCoordinator]):
             name=coordinator.data.doors[device_id].name or "Garage door",
             manufacturer="ATA",
             model="Garage door opener",
-            via_device=(DOMAIN, hub_id),
+            via_device=(DOMAIN, hub_id),  # type: ignore[typeddict-unknown-key]  # renamed via_device_id in 2026, old key works until 2027.8
         )
 
     @property

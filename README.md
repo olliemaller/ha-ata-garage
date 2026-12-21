@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="https://raw.githubusercontent.com/olliemaller/ha-ata-garage/main/images/icon.png" alt="ATA Garage" width="96">
+</p>
+
+<p align="center">
   <a href="https://github.com/olliemaller/ha-ata-garage/releases"><img src="https://img.shields.io/github/v/release/olliemaller/ha-ata-garage?style=for-the-badge&color=FFFFFF&labelColor=000000" alt="Release"></a>
   <a href="https://github.com/olliemaller/ha-ata-garage/actions/workflows/validate.yml"><img src="https://img.shields.io/github/actions/workflow/status/olliemaller/ha-ata-garage/validate.yml?branch=main&style=for-the-badge&label=checks&labelColor=000000" alt="Checks"></a>
   <img src="https://img.shields.io/badge/Home%20Assistant-2025.8%2B-FFFFFF?style=for-the-badge&logo=homeassistant&logoColor=white&labelColor=000000" alt="Home Assistant 2025.8+">

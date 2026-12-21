@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+Released 21 December 2026.
+
+- Integration icon, shown in Home Assistant and HACS.
+- Type check fix for Home Assistant 2026.10 and later. No change in behaviour.
+
 ## 0.1.0
 
 Released 21 December 2026. First release.
