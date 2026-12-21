@@ -16,7 +16,11 @@ from aioatagarage import (
     Toggle,
 )
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+try:  # Home Assistant's own test harness, 2026.11 and later
+    from pytest_homeassistant.common import MockConfigEntry
+except ImportError:  # older Home Assistant
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ata_garage.const import CONF_CREDENTIALS, DOMAIN
 from homeassistant.const import CONF_HOST
@@ -113,21 +117,6 @@ class FakeHub:
         }:
             return lambda *args: self._record(name, *args)
         raise AttributeError(name)
-
-
-try:
-    import habluetooth.util as _habluetooth_util
-except ImportError:  # pragma: no cover - older test harness without bluetooth
-    _habluetooth_util = None
-if _habluetooth_util is not None and not hasattr(
-    _habluetooth_util, "recover_adapter"
-):  # pragma: no cover - depends on the installed habluetooth
-    # shortcut: the test harness patches recover_adapter, which newer habluetooth
-    # dropped; remove once pytest-homeassistant-custom-component catches up.
-    async def _recover_adapter(*_args: Any, **_kwargs: Any) -> bool:
-        return True
-
-    _habluetooth_util.recover_adapter = _recover_adapter  # type: ignore[attr-defined]
 
 
 @pytest.fixture(autouse=True)
