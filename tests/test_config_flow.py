@@ -12,7 +12,11 @@ from aioatagarage import (
     DiscoveredHub,
 )
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+try:  # Home Assistant's own test harness, 2026.11 and later
+    from pytest_homeassistant.common import MockConfigEntry
+except ImportError:  # older Home Assistant
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ata_garage.const import CONF_CREDENTIALS, DOMAIN
 from homeassistant.config_entries import SOURCE_USER

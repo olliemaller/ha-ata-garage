@@ -7,10 +7,17 @@ from unittest.mock import patch
 
 from aioatagarage import Activity, AtaAuthError, AtaConnectionError, DiscoveredHub
 from freezegun.api import FrozenDateTimeFactory
-from pytest_homeassistant_custom_component.common import (
-    MockConfigEntry,
-    async_fire_time_changed,
-)
+
+try:  # Home Assistant's own test harness, 2026.11 and later
+    from pytest_homeassistant.common import (
+        MockConfigEntry,
+        async_fire_time_changed,
+    )
+except ImportError:  # older Home Assistant
+    from pytest_homeassistant_custom_component.common import (
+        MockConfigEntry,
+        async_fire_time_changed,
+    )
 
 from custom_components.ata_garage.const import DOMAIN
 from homeassistant.config_entries import ConfigEntryState

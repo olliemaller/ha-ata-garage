@@ -7,7 +7,11 @@ from datetime import timedelta
 from aioatagarage import AtaCommandError, AtaConnectionError
 from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+try:  # Home Assistant's own test harness, 2026.11 and later
+    from pytest_homeassistant.common import MockConfigEntry
+except ImportError:  # older Home Assistant
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.ata_garage.const import DOMAIN
 from homeassistant.core import HomeAssistant
