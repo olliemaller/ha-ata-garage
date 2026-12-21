@@ -1,0 +1,34 @@
+set_timing:
+  target:
+    entity:
+      integration: ata_garage
+      domain: cover
+  fields:
+    light_time:
+      selector:
+        number:
+          min: 0
+          max: 65535
+          unit_of_measurement: s
+          mode: box
+    auto_close_time:
+      selector:
+        number:
+          min: 0
+          max: 65535
+          unit_of_measurement: s
+          mode: box
+    pe_auto_close_time:
+      selector:
+        number:
+          min: 0
+          max: 65535
+          unit_of_measurement: s
+          mode: box
+    aux_output_time:
+      selector:
+        number:
+          min: 0
+          max: 65535
+          unit_of_measurement: s
+          mode: box

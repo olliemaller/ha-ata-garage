@@ -1,0 +1,119 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Pair with your garage hub",
+        "description": "In the ATA app, open Settings, then Users, and add a user just for Home Assistant. Enter the activation code and password it shows. Each code works once.",
+        "data": {
+          "host": "Host",
+          "activation_code": "Activation code",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "The hub's IP address. Give it a fixed address in your router so it doesn't move.",
+          "activation_code": "From Settings, Users, Add user in the ATA app.",
+          "password": "The password for that user."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Pair again",
+        "description": "The hub no longer accepts Home Assistant's pairing. Add a new user in the ATA app and enter its code and password.",
+        "data": {
+          "activation_code": "Activation code",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the hub's address",
+        "data": {
+          "host": "Host"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Can't reach a garage hub at that address.",
+      "invalid_auth": "The activation code or password was refused. Codes work once: make a new one in the app.",
+      "pairing_failed": "Pairing stopped part way. Make a new code in the app and try again.",
+      "wrong_hub": "That code belongs to a different hub.",
+      "unknown": "Unexpected error. The log has details."
+    },
+    "abort": {
+      "already_configured": "This hub is already set up.",
+      "reauth_successful": "Paired again.",
+      "reconfigure_successful": "Address updated.",
+      "wrong_hub": "That address belongs to a different hub."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "open_too_long": "Open too long after"
+        },
+        "data_description": {
+          "open_too_long": "Minutes a door may stay open before its Open too long sensor turns on. 0 turns it off."
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "problem": { "name": "Problem" },
+      "open_too_long": { "name": "Open too long" }
+    },
+    "event": {
+      "activity": {
+        "name": "Activity",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "activity": "Activity",
+              "alert": "Alert"
+            }
+          }
+        }
+      }
+    },
+    "light": {
+      "light": { "name": "Light" }
+    },
+    "sensor": {
+      "door_state": {
+        "name": "Door state",
+        "state": {
+          "open": "Open",
+          "closed": "Closed",
+          "opening": "Opening",
+          "closing": "Closing",
+          "partial": "Partly open",
+          "unknown": "Unknown"
+        }
+      },
+      "last_activity": { "name": "Last activity" },
+      "wifi_signal": { "name": "Wi-Fi signal" }
+    },
+    "switch": {
+      "auxiliary": { "name": "Auxiliary output" },
+      "remote_lockout": { "name": "Remote lockout" },
+      "phone_lockout": { "name": "Phone lockout" }
+    }
+  },
+  "exceptions": {
+    "auth_failed": { "message": "The hub refused Home Assistant's pairing." },
+    "command_refused": { "message": "The opener refused the command: {error}. Is phone lockout on?" },
+    "command_failed": { "message": "Couldn't reach the garage hub: {error}" },
+    "no_timing": { "message": "Choose at least one setting to change." }
+  },
+  "services": {
+    "set_timing": {
+      "name": "Set timing",
+      "description": "Write the opener's timing settings. The hub can't report them back, so Home Assistant can't show the current values.",
+      "fields": {
+        "light_time": { "name": "Light time", "description": "How long the light stays on after the door moves." },
+        "auto_close_time": { "name": "Auto-close time", "description": "Close the door this long after it opens. 0 turns auto-close off." },
+        "pe_auto_close_time": { "name": "Beam auto-close time", "description": "Close the door this long after something passes through the safety beam. 0 turns it off." },
+        "aux_output_time": { "name": "Auxiliary output time", "description": "How long the auxiliary output stays on." }
+      }
+    }
+  }
+}
