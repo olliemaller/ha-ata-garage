@@ -24,8 +24,11 @@ from .conftest import HUB_ID, FakeHub, make_door
 async def test_setup_and_unload(
     hass: HomeAssistant, loaded: MockConfigEntry, device_registry: dr.DeviceRegistry
 ) -> None:
-    hub = device_registry.async_get_device(identifiers={(DOMAIN, HUB_ID)})
-    assert hub is not None
+    hub = next(
+        d
+        for d in dr.async_entries_for_config_entry(device_registry, loaded.entry_id)
+        if (DOMAIN, HUB_ID) in d.identifiers
+    )
     assert hub.sw_version == "FW101-123"
     assert hass.states.get("cover.garage").state == "closed"
     assert await hass.config_entries.async_unload(loaded.entry_id)
