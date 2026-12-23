@@ -68,7 +68,8 @@ are limits. Any movement of the door confirms a preset, and any movement towards
 set position, even one that began just before. An "on" status from just before confirms
 turning on the auxiliary output. **Set timing** needs the hub's own confirmation. For up
 to a few minutes after another command, Set timing may stay unconfirmed and a refusal may
-show as not confirmed.
+show as not confirmed, even on a command that worked if it was the other one that was
+refused.
 
 Wall buttons and remotes show within about two seconds: the integration reads the
 hub's change queue every two seconds and every door every 30 seconds.
