@@ -256,6 +256,31 @@ async def test_changed_certificate_asks_the_user(
     assert hass.states.get("cover.garage").state == "closed"
 
 
+async def test_certificate_question_goes_when_the_hub_is_back(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub, moved: AsyncMock
+) -> None:
+    """It would trust whatever has the old address, long after the hub was found."""
+    moved.return_value = HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)
+    fake_hub.fail = AtaCertificateError("other")
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert reauth_steps(hass) == ["certificate"]
+    fake_hub.fail = None
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert reauth_steps(hass) == []
+
+
+async def test_good_read_leaves_pairing_alone(
+    hass: HomeAssistant, loaded: MockConfigEntry
+) -> None:
+    loaded.async_start_reauth(hass)
+    await hass.async_block_till_done()
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert reauth_steps(hass) == ["reauth_confirm"]
+
+
 async def test_other_device_took_the_old_address(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub, moved: AsyncMock
 ) -> None:

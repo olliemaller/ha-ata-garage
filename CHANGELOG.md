@@ -23,6 +23,8 @@ Needs the next aioatagarage release.
 - A failed or malformed read no longer removes the doors, and an older status or
   activity no longer replaces a newer one or fires twice.
 - Diagnostics leave out hub, door and preset names and the activity text.
+- The question whether to trust a changed certificate goes away once the hub answers
+  with its own certificate again.
 
 ## 0.1.1
 
