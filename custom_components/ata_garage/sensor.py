@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import UTC, datetime
 from typing import Any
 
@@ -68,10 +69,12 @@ class AtaActivitySensor(AtaDoorEntity, SensorEntity):
         activity = self.door.activity
         if activity is None:
             return None
+        when = None
+        if activity.time_ms:
+            with suppress(OSError, OverflowError, ValueError):  # no such date
+                when = datetime.fromtimestamp(activity.time_ms / 1000, UTC).isoformat()
         return {
-            "time": datetime.fromtimestamp(activity.time_ms / 1000, UTC).isoformat()
-            if activity.time_ms
-            else None,
+            "time": when,
             "source": activity.source,
             "alert": activity.is_alert,
         }

@@ -377,6 +377,19 @@ async def test_activity_event(
     assert activity.attributes["time"] is None
 
 
+async def test_activity_with_an_impossible_time(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
+) -> None:
+    fake_hub.door = make_door(
+        position=100, activity=Activity(text="Opened", log_id=2, time_ms=10**18)
+    )
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    activity = hass.states.get("sensor.garage_last_activity")
+    assert activity.state == "Opened"
+    assert activity.attributes["time"] is None
+
+
 async def test_old_activity_does_not_fire_again(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
 ) -> None:
