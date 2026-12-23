@@ -10,8 +10,9 @@ Needs the next aioatagarage release.
 - The hub is followed to a new address only if the certificate there matches. It is
   now also looked for while the integration is starting, and again after every
   three failed reads instead of once.
-- A command the hub doesn't confirm now fails with an error saying so, instead of
-  looking as if it had worked. It is never sent again on its own.
+- A command the hub doesn't confirm now fails with an error saying so, unless the
+  door's status shows what was asked for, instead of looking as if it had worked. It
+  is never sent again on its own.
 - An open, position, preset or auxiliary output command that can't be sent within
   10 seconds fails instead of running late. Close and stop have no such limit, and
   Stop no longer waits for an earlier command to finish.

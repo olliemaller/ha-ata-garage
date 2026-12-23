@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Generator
 from dataclasses import replace
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from aioatagarage import (
@@ -21,6 +23,7 @@ try:  # Home Assistant's own test harness, 2026.11 and later
 except ImportError:  # older Home Assistant
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components import ata_garage
 from custom_components.ata_garage.const import (
     CERTIFICATE_CHANGED,
     CONF_CREDENTIALS,
@@ -85,6 +88,7 @@ async def test_user_flow(hass: HomeAssistant, flow_mocks: dict[str, AsyncMock]) 
         (AtaAuthError("x"), "invalid_auth"),
         (AtaConnectionError("x"), "cannot_connect"),
         (AtaPairingError("x"), "pairing_failed"),
+        (AtaCertificateError("x"), "certificate_changed"),
         (RuntimeError("x"), "unknown"),
     ],
 )
@@ -102,6 +106,9 @@ async def test_user_flow_pair_errors(
         result["flow_id"], {CONF_HOST: HOST, **CODE}
     )
     assert result["errors"] == {"base": key}
+    for name in ("strings.json", "translations/en.json"):
+        texts = json.loads((Path(ata_garage.__file__).parent / name).read_text())
+        assert texts["config"]["error"][key]
 
 
 async def test_user_flow_unreachable(

@@ -110,6 +110,38 @@ async def test_set_timing_needs_an_admin(
     assert fake_hub.calls == [("set_parameter", (DOOR, "auto_close_time", 0))] * 2
 
 
+@pytest.mark.parametrize(
+    ("method", "domain", "service", "entity"),
+    [
+        ("command", "button", "press", "button.garage_pet"),
+        ("set_auxiliary", "switch", "turn_on", "switch.garage_auxiliary_output"),
+    ],
+)
+async def test_commands_reach_the_library_at_once(
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    fake_hub: FakeHub,
+    method: str,
+    domain: str,
+    service: str,
+    entity: str,
+) -> None:
+    """The library limits how long a command waits, so none may queue before it."""
+    release = asyncio.Event()
+    started: list[str] = []
+
+    async def slow(*_: Any) -> None:
+        started.append(method)
+        await release.wait()
+
+    setattr(fake_hub, method, slow)
+    tasks = [asyncio.create_task(call(hass, domain, service, entity)) for _ in range(2)]
+    await asyncio.sleep(0.05)
+    assert started == [method] * 2
+    release.set()
+    await asyncio.gather(*tasks)
+
+
 async def test_stop_does_not_wait_for_open(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
 ) -> None:

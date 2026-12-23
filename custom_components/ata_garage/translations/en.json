@@ -37,6 +37,7 @@
     "error": {
       "cannot_connect": "Can't reach a garage hub at that address.",
       "invalid_auth": "The activation code or password was refused. Codes work once: make a new one in the app.",
+      "certificate_changed": "The hub's certificate changed while pairing, so pairing stopped. Check the address, make a new code in the app and try again.",
       "pairing_failed": "Pairing stopped part way. Make a new code in the app and try again.",
       "wrong_hub": "That code belongs to a different hub.",
       "unknown": "Unexpected error. The log has details."

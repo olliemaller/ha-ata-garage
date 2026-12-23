@@ -59,9 +59,13 @@ administrators can run it, because auto-close moves the door unattended.
 Automations can use it too, unless a user who isn't an administrator runs them by hand.
 
 Opening, moving to a position or preset, and the auxiliary output fail with an error
-if the hub isn't ready within 10 seconds, so a door never opens long after you asked.
-Close and stop have no such limit. If the hub doesn't confirm a command, you get an error
-saying the door may have moved: check it before trying again.
+if the hub isn't ready within 10 seconds: the command is then not sent. Close and stop
+have no such limit.
+
+If the hub doesn't confirm a command and the door's status doesn't show what you asked
+for, you get an error saying the door may have moved: check it before trying again. Two
+things can't be checked against the status: a preset counts as confirmed by any movement
+of the door, and **Set timing** needs the hub's own confirmation.
 
 Wall buttons and remotes show within about two seconds: the integration reads the
 hub's change queue every two seconds and every door every 30 seconds.
