@@ -24,7 +24,8 @@ Needs the next aioatagarage release.
   activity no longer replaces a newer one or fires twice.
 - Diagnostics leave out hub, door and preset names and the activity text.
 - The question whether to trust a changed certificate goes away once the hub answers
-  with its own certificate again.
+  with its own certificate again, and makes way for pairing again if the
+  hub refuses the pairing.
 - An activity with an impossible time shows without one, instead of keeping the
   sensors from updating.
 

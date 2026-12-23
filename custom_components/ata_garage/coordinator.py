@@ -100,6 +100,7 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
             await self._update_hub_info()
             doors = await self.hub.doors()
         except AtaAuthError as err:
+            self._close_certificate_question()  # or it blocks pairing again
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err
@@ -117,13 +118,15 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
                 await self._rediscover()
             raise UpdateFailed(str(err)) from err
         self._failures = 0
-        # The pinned certificate answered, so there is no other one to trust.
-        for flow in self.config_entry.async_get_active_flows(
-            self.hass, {SOURCE_REAUTH}
-        ):
+        self._close_certificate_question()
+        return self._merge(doors, replace_all=True)
+
+    def _close_certificate_question(self) -> None:
+        """The pinned certificate answered, so there is no other one to trust."""
+        flows = self.config_entry.async_get_active_flows(self.hass, {SOURCE_REAUTH})
+        for flow in list(flows):
             if flow.get("step_id") == "certificate":
                 self.hass.config_entries.flow.async_abort(flow["flow_id"])
-        return self._merge(doors, replace_all=True)
 
     async def _update_hub_info(self) -> None:
         if time.monotonic() - self._hub_info_at >= HUB_INFO_INTERVAL:

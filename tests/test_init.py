@@ -271,6 +271,21 @@ async def test_certificate_question_goes_when_the_hub_is_back(
     assert reauth_steps(hass) == []
 
 
+async def test_certificate_question_makes_way_for_pairing_again(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub, moved: AsyncMock
+) -> None:
+    """Only the hub with the pinned certificate is asked, so a refusal is its own."""
+    moved.return_value = HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)
+    fake_hub.fail = AtaCertificateError("other")
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert reauth_steps(hass) == ["certificate"]
+    fake_hub.fail = AtaAuthError("no")
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert reauth_steps(hass) == ["reauth_confirm"]
+
+
 async def test_good_read_leaves_pairing_alone(
     hass: HomeAssistant, loaded: MockConfigEntry
 ) -> None:
