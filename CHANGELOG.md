@@ -25,8 +25,8 @@ Needs the next aioatagarage release.
 - Diagnostics leave out hub, door and preset names and the activity text.
 - The question whether to trust a changed certificate goes away once the hub answers
   with its own certificate again or is found at a new address, and makes way for
-  pairing again if the hub refuses the pairing. The hub is asked once more before
-  another certificate is trusted.
+  pairing again if the hub refuses the pairing. While the integration is running,
+  the hub is asked once more before another certificate is trusted.
 - An activity with an impossible time shows without one, instead of keeping the
   sensors from updating.
 
