@@ -317,6 +317,57 @@ async def test_hub_answers_while_a_certificate_is_being_trusted(
     assert dict(loaded.data) == before
 
 
+async def test_change_address_asks_the_hub_before_trusting_another(
+    hass: HomeAssistant, loaded: MockConfigEntry
+) -> None:
+    before = dict(loaded.data)
+    flows = hass.config_entries.flow
+    with patch(
+        "custom_components.ata_garage.config_flow.read_hub_identity",
+        AsyncMock(return_value=HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)),
+    ):
+        flow = await loaded.start_reconfigure_flow(hass)
+        flow = await flows.async_configure(flow["flow_id"], {CONF_HOST: NEW_HOST})
+        assert flow["step_id"] == "certificate"
+        result = await flows.async_configure(flow["flow_id"], {})
+    assert result["reason"] == "certificate_not_needed"
+    assert dict(loaded.data) == before
+
+
+async def test_change_address_of_a_replaced_hub(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
+) -> None:
+    fake_hub.fail = AtaConnectionError("gone")
+    flows = hass.config_entries.flow
+    with (
+        patch(f"{INTEGRATION}.coordinator.find", return_value=None),
+        patch(
+            "custom_components.ata_garage.config_flow.read_hub_identity",
+            AsyncMock(return_value=HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)),
+        ),
+    ):
+        flow = await loaded.start_reconfigure_flow(hass)
+        flow = await flows.async_configure(flow["flow_id"], {CONF_HOST: NEW_HOST})
+        result = await flows.async_configure(flow["flow_id"], {})
+    assert result["reason"] == "certificate_trusted"
+    assert loaded.data[CONF_HOST] == NEW_HOST
+
+
+async def test_certificate_question_goes_when_the_hub_is_found(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub, moved: AsyncMock
+) -> None:
+    moved.return_value = HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)
+    fake_hub.fail = AtaCertificateError("other")
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert reauth_steps(hass) == ["certificate"]
+    moved.return_value = HubIdentity(hub_id=HUB_ID, fingerprint=PIN)
+    with patch.object(hass.config_entries, "async_schedule_reload"):
+        await loaded.runtime_data.async_refresh()
+    assert loaded.data[CONF_HOST] == NEW_HOST
+    assert reauth_steps(hass) == []
+
+
 async def test_good_read_leaves_pairing_alone(
     hass: HomeAssistant, loaded: MockConfigEntry
 ) -> None:

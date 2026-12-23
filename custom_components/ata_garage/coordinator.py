@@ -211,6 +211,7 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
             entry, data={**entry.data, CONF_HOST: found.ip}
         )
         self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        self._close_certificate_question()
         return True
 
     async def async_run(self, call: Awaitable[None]) -> None:
