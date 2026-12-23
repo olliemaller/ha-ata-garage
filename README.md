@@ -66,8 +66,9 @@ If the hub doesn't confirm a command and the door's status doesn't show what you
 for, you get an error saying the door may have moved: check it before trying again. There
 are limits. Any movement of the door confirms a preset, and any movement towards it a
 set position, even one that began just before. An "on" status from just before confirms
-turning on the auxiliary output. **Set timing** needs the hub's own confirmation, which
-can't always be told apart soon after another command.
+turning on the auxiliary output. **Set timing** needs the hub's own confirmation. For up
+to a few minutes after another command, Set timing may stay unconfirmed and a refusal may
+show as not confirmed.
 
 Wall buttons and remotes show within about two seconds: the integration reads the
 hub's change queue every two seconds and every door every 30 seconds.
