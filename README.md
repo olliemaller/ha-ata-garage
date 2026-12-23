@@ -63,9 +63,11 @@ if the hub isn't ready within 10 seconds: the command is then not sent. Close an
 have no such limit.
 
 If the hub doesn't confirm a command and the door's status doesn't show what you asked
-for, you get an error saying the door may have moved: check it before trying again. Two
-things can't be checked against the status: a preset counts as confirmed by any movement
-of the door, and **Set timing** needs the hub's own confirmation.
+for, you get an error saying the door may have moved: check it before trying again. There
+are limits. Any movement of the door confirms a preset, and any movement towards it a
+set position, even one that began just before. An "on" status from just before confirms
+turning on the auxiliary output. **Set timing** needs the hub's own confirmation, which
+can't always be told apart soon after another command.
 
 Wall buttons and remotes show within about two seconds: the integration reads the
 hub's change queue every two seconds and every door every 30 seconds.
