@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from aioatagarage import AtaHub, Credentials
+from dataclasses import replace
+
+from aioatagarage import AtaGarageError, AtaHub, Credentials, read_hub_identity
 
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
@@ -16,13 +19,24 @@ from .coordinator import AtaConfigEntry, AtaCoordinator
 
 async def async_setup_entry(hass: HomeAssistant, entry: AtaConfigEntry) -> bool:
     """Set up one hub and its doors."""
-    hub = AtaHub(
-        entry.data[CONF_HOST],
-        Credentials.from_dict(entry.data[CONF_CREDENTIALS]),
-        async_get_clientsession(hass),
-    )
+    credentials = Credentials.from_dict(entry.data[CONF_CREDENTIALS])
+    if learn := not credentials.hub_fingerprint:
+        # Paired before certificates were pinned: pin the one at the configured
+        # address, and keep it once the hub there has accepted the pairing.
+        try:
+            identity = await read_hub_identity(entry.data[CONF_HOST])
+        except AtaGarageError as err:
+            raise ConfigEntryNotReady(str(err)) from err
+        if identity.hub_id != entry.unique_id:
+            raise ConfigEntryNotReady("Another device answers at the hub's address")
+        credentials = replace(credentials, hub_fingerprint=identity.fingerprint)
+    hub = AtaHub(entry.data[CONF_HOST], credentials, async_get_clientsession(hass))
     coordinator = AtaCoordinator(hass, entry, hub)
     await coordinator.async_config_entry_first_refresh()
+    if learn:
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, CONF_CREDENTIALS: credentials.as_dict()}
+        )
     entry.runtime_data = coordinator
 
     info = coordinator.data.hub

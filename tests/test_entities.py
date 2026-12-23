@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+from typing import Any
 
-from aioatagarage import AtaCommandError, AtaConnectionError
+from aioatagarage import (
+    AtaAuthError,
+    AtaCertificateError,
+    AtaCommandError,
+    AtaCommandExpiredError,
+    AtaConnectionError,
+    AtaNotConfirmedError,
+)
 from freezegun.api import FrozenDateTimeFactory
 import pytest
 
 try:  # Home Assistant's own test harness, 2026.11 and later
-    from pytest_homeassistant.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry, MockUser
 except ImportError:  # older Home Assistant
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 
 from custom_components.ata_garage.const import DOMAIN
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 
 from .conftest import DOOR, FakeHub, make_door
 
@@ -69,11 +83,60 @@ async def test_set_timing_needs_a_value(
         await call(hass, DOMAIN, "set_timing", "cover.garage")
 
 
+async def test_set_timing_needs_an_admin(
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    fake_hub: FakeHub,
+    hass_admin_user: MockUser,
+) -> None:
+    async def set_timing(context: Context) -> None:
+        await hass.services.async_call(
+            DOMAIN,
+            "set_timing",
+            {"entity_id": "cover.garage", "auto_close_time": 0},
+            blocking=True,
+            context=context,
+        )
+
+    user = MockUser(groups=[await hass.auth.async_get_group("system-users")])
+    user.add_to_hass(hass)
+    with pytest.raises(Unauthorized):
+        await set_timing(Context(user_id=user.id))
+    with pytest.raises(UnknownUser):
+        await set_timing(Context(user_id="gone"))
+    assert fake_hub.calls == []
+    await set_timing(Context(user_id=hass_admin_user.id))
+    await set_timing(Context())  # an automation
+    assert fake_hub.calls == [("set_parameter", (DOOR, "auto_close_time", 0))] * 2
+
+
+async def test_stop_does_not_wait_for_open(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
+) -> None:
+    opened = asyncio.Event()
+
+    async def slow_open(*_: Any) -> None:
+        await opened.wait()
+
+    fake_hub.open = slow_open  # type: ignore[attr-defined]
+    opening = asyncio.create_task(call(hass, "cover", "open_cover", "cover.garage"))
+    await asyncio.sleep(0)
+    async with asyncio.timeout(1):
+        await call(hass, "cover", "stop_cover", "cover.garage")
+    assert fake_hub.calls == [("stop", (DOOR,))]
+    opened.set()
+    await opening
+
+
 @pytest.mark.parametrize(
     ("error", "key"),
     [
         (AtaCommandError(5, "locked"), "command_refused"),
         (AtaConnectionError("down"), "command_failed"),
+        (AtaCommandExpiredError("late"), "command_expired"),
+        (AtaNotConfirmedError("no result"), "command_unconfirmed"),
+        (AtaAuthError("no"), "auth_failed"),
+        (AtaCertificateError("other"), "certificate_changed"),
     ],
 )
 async def test_command_errors(
@@ -186,12 +249,30 @@ async def test_moving_position_extrapolates(
     assert 49 <= position <= 51
 
 
-async def test_diagnostics(hass: HomeAssistant, loaded: MockConfigEntry) -> None:
+async def test_diagnostics(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
+) -> None:
     from custom_components.ata_garage.diagnostics import (
         async_get_config_entry_diagnostics,
     )
 
+    fake_hub.door = make_door(
+        raw={
+            "deviceId": DOOR,
+            "name": "Sam's garage",
+            "device": {"position": 0},
+            "aux": [{"title": "Sam's cat", "action": {"cmd": 5}}],
+            "status": ["Battery low"],
+            "log": {"text": "Opened by Sam", "logId": 2},
+        }
+    )
+    await loaded.runtime_data.async_refresh()
     data = await async_get_config_entry_diagnostics(hass, loaded)
     assert data["entry"]["credentials"] == "**REDACTED**"
     assert data["hub"]["mac_address"] == "**REDACTED**"
-    assert data["doors"]["door_0"] == {"deviceId": DOOR}
+    assert data["hub"]["name"] == "**REDACTED**"
+    assert "Sam" not in str(data)
+    door = data["doors"]["door_0"]
+    assert door["device"] == {"position": 0}
+    assert door["aux"][0]["action"] == {"cmd": 5}
+    assert door["status"] == ["Battery low"]

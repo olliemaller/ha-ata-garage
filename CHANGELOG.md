@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+Needs the next aioatagarage release.
+
+- The hub's certificate is pinned, and the pairing is only sent to a hub that shows
+  it. Existing setups learn it the next time they connect to their configured
+  address. If the certificate changes, Home Assistant asks before trusting it.
+- The hub is followed to a new address only if the certificate there matches. It is
+  now also looked for while the integration is starting, and again after every
+  three failed reads instead of once.
+- A command the hub doesn't confirm now fails with an error saying so, instead of
+  looking as if it had worked. It is never sent again on its own.
+- An open, position, preset or auxiliary output command that can't be sent within
+  10 seconds fails instead of running late. Close and stop have no such limit, and
+  Stop no longer waits for an earlier command to finish.
+- **Set timing** needs an administrator when a user runs it. Automations can still
+  use it.
+- A refused pairing is noticed at once, not only at the next full read. Temporary
+  refusals no longer ask you to pair again.
+- A failed or malformed read no longer removes the doors, and an older status or
+  activity no longer replaces a newer one or fires twice.
+- Diagnostics leave out hub, door and preset names and the activity text.
+
 ## 0.1.1
 
 Released 21 December 2026.

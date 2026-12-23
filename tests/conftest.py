@@ -29,6 +29,7 @@ from homeassistant.core import HomeAssistant
 HUB_ID = "TESTHUB01"
 HOST = "192.0.2.10"
 DOOR = "door1"
+PIN = "ab" * 32
 
 CREDS = Credentials(
     hub_id=HUB_ID,
@@ -37,6 +38,7 @@ CREDS = Credentials(
     control_secret="cs",
     user_password="up",
     devices=(DOOR,),
+    hub_fingerprint=PIN,
 )
 
 
@@ -67,6 +69,7 @@ class FakeHub:
         self.door = make_door()
         self.queue: list[DoorStatus] = []
         self.calls: list[tuple[str, Any]] = []
+        self.reads: list[str] = []
         self.fail: Exception | None = None
         self.fail_events: Exception | None = None
         self.fail_command: Exception | None = None
@@ -79,16 +82,19 @@ class FakeHub:
         )
 
     async def doors(self) -> dict[str, DoorStatus]:
+        self.reads.append("doors")
         if self.fail:
             raise self.fail
         return {DOOR: self.door}
 
     async def hub_info(self) -> HubInfo | None:
+        self.reads.append("hub_info")
         if isinstance(self.fail, AtaGarageError):
             raise self.fail
         return self.info
 
     async def events(self) -> list[DoorStatus]:
+        self.reads.append("events")
         if self.fail_events:
             raise self.fail_events
         out, self.queue = self.queue, []
