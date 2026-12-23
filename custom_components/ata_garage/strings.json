@@ -47,6 +47,7 @@
       "reauth_successful": "Paired again.",
       "reconfigure_successful": "Address updated.",
       "certificate_trusted": "The new certificate is trusted from now on.",
+      "certificate_not_needed": "The hub answered with its own certificate again, so nothing was changed.",
       "wrong_hub": "That address belongs to a different hub."
     }
   },

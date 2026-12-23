@@ -30,6 +30,7 @@ except ImportError:  # older Home Assistant
     )
 
 from custom_components.ata_garage.const import (
+    CERTIFICATE_CHANGED,
     CONF_CREDENTIALS,
     CONF_HUB_FINGERPRINT,
     DOMAIN,
@@ -284,6 +285,36 @@ async def test_certificate_question_makes_way_for_pairing_again(
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert reauth_steps(hass) == ["reauth_confirm"]
+
+
+@pytest.mark.parametrize("source", ["reauth", "reconfigure"])
+async def test_hub_answers_while_a_certificate_is_being_trusted(
+    hass: HomeAssistant, loaded: MockConfigEntry, source: str
+) -> None:
+    other = HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)
+    before = dict(loaded.data)
+
+    async def read(_host: str) -> HubIdentity:
+        await loaded.runtime_data.async_refresh()
+        return other
+
+    flows = hass.config_entries.flow
+    with patch(
+        "custom_components.ata_garage.config_flow.read_hub_identity",
+        AsyncMock(return_value=other),
+    ) as identity:
+        if source == "reauth":
+            flow = await loaded.start_reauth_flow(
+                hass, data={CERTIFICATE_CHANGED: True}
+            )
+        else:
+            flow = await loaded.start_reconfigure_flow(hass)
+            flow = await flows.async_configure(flow["flow_id"], {CONF_HOST: NEW_HOST})
+        assert flow["step_id"] == "certificate"
+        identity.side_effect = read
+        result = await flows.async_configure(flow["flow_id"], {})
+    assert result["reason"] == "certificate_not_needed"
+    assert dict(loaded.data) == before
 
 
 async def test_good_read_leaves_pairing_alone(

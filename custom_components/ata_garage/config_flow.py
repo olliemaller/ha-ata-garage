@@ -24,6 +24,7 @@ except ImportError:  # pragma: no cover - older Home Assistant
 
 from homeassistant.config_entries import (
     SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -144,6 +145,13 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
             except AtaGarageError:
                 errors["base"] = "cannot_connect"
             else:
+                # The coordinator closes this question when the hub answers with
+                # its pinned certificate, which can be during the read above.
+                flows = entry.async_get_active_flows(
+                    self.hass, {SOURCE_REAUTH, SOURCE_RECONFIGURE}
+                )
+                if self.flow_id not in {flow["flow_id"] for flow in flows}:
+                    return self.async_abort(reason="certificate_not_needed")
                 if identity.hub_id != entry.unique_id:
                     return self.async_abort(reason="wrong_hub")
                 return self.async_update_reload_and_abort(

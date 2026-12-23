@@ -22,7 +22,11 @@ from aioatagarage import (
     read_hub_identity,
 )
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+)
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -123,7 +127,9 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
 
     def _close_certificate_question(self) -> None:
         """The pinned certificate answered, so there is no other one to trust."""
-        flows = self.config_entry.async_get_active_flows(self.hass, {SOURCE_REAUTH})
+        flows = self.config_entry.async_get_active_flows(
+            self.hass, {SOURCE_REAUTH, SOURCE_RECONFIGURE}
+        )
         for flow in list(flows):
             if flow.get("step_id") == "certificate":
                 self.hass.config_entries.flow.async_abort(flow["flow_id"])
