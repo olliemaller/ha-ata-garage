@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Needs the next aioatagarage release.
+Needs aioatagarage 0.2.0.
 
 - The hub's certificate is pinned, and the pairing is only sent to a hub that shows
   it. Existing setups learn it the next time they connect to their configured
