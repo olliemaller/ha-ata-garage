@@ -9,16 +9,24 @@ import time
 
 from aioatagarage import (
     AtaAuthError,
+    AtaCertificateError,
     AtaCommandError,
+    AtaCommandExpiredError,
     AtaGarageError,
     AtaHub,
+    AtaNotConfirmedError,
     DoorState,
     DoorStatus,
     HubInfo,
     find,
+    read_hub_identity,
 )
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    ConfigEntry,
+)
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -26,6 +34,9 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CERTIFICATE_CHANGED,
+    CONF_CREDENTIALS,
+    CONF_HUB_FINGERPRINT,
     DOMAIN,
     HUB_INFO_INTERVAL,
     LOGGER,
@@ -34,6 +45,16 @@ from .const import (
 )
 
 type AtaConfigEntry = ConfigEntry[AtaCoordinator]
+
+COMMAND_ERRORS: tuple[tuple[type[AtaGarageError], str], ...] = (
+    (AtaCommandError, "command_refused"),
+    (AtaCommandExpiredError, "command_expired"),
+    (AtaNotConfirmedError, "command_unconfirmed"),
+    (AtaAuthError, "auth_failed"),
+    (AtaCertificateError, "certificate_changed"),
+    (AtaGarageError, "command_failed"),
+)
+"""What to tell the user, first match wins."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,18 +94,47 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
         self._draining = False
 
     async def _async_update_data(self) -> AtaData:
+        # Doors last, so nothing older can be applied on top of them. What the queue
+        # holds by now is in the full read too.
         try:
+            await self.hub.events()
+        except AtaGarageError as err:
+            LOGGER.debug("Change queue unavailable: %s", err)
+        try:
+            await self._update_hub_info()
             doors = await self.hub.doors()
         except AtaAuthError as err:
+            self._close_certificate_question()  # or it blocks pairing again
             raise ConfigEntryAuthFailed(
                 translation_domain=DOMAIN, translation_key="auth_failed"
             ) from err
+        except AtaCertificateError as err:
+            # Nothing was sent. Something else may just have the hub's old address.
+            if not await self._rediscover():
+                self.config_entry.async_start_reauth(
+                    self.hass, data={CERTIFICATE_CHANGED: True}
+                )
+            raise UpdateFailed(str(err)) from err
         except AtaGarageError as err:
             self._failures += 1
-            if self._failures == REDISCOVER_AFTER_FAILURES:
+            # Setup makes a new coordinator for every try, so it can't count.
+            if self.data is None or self._failures % REDISCOVER_AFTER_FAILURES == 0:
                 await self._rediscover()
             raise UpdateFailed(str(err)) from err
         self._failures = 0
+        self._close_certificate_question()
+        return self._merge(doors, replace_all=True)
+
+    def _close_certificate_question(self) -> None:
+        """The pinned certificate answered, so there is no other one to trust."""
+        flows = self.config_entry.async_get_active_flows(
+            self.hass, {SOURCE_REAUTH, SOURCE_RECONFIGURE}
+        )
+        for flow in list(flows):
+            if flow.get("step_id") == "certificate":
+                self.hass.config_entries.flow.async_abort(flow["flow_id"])
+
+    async def _update_hub_info(self) -> None:
         if time.monotonic() - self._hub_info_at >= HUB_INFO_INTERVAL:
             try:
                 self._hub_info = await self.hub.hub_info()
@@ -92,7 +142,6 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
                 LOGGER.debug("Hub info unavailable: %s", err)
             else:
                 self._hub_info_at = time.monotonic()
-        return self._merge(doors, replace_all=True)
 
     async def async_drain(self, _now: datetime | None = None) -> None:
         """Apply queued changes (button presses, remotes, door movement)."""
@@ -101,6 +150,9 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
         self._draining = True
         try:
             events = await self.hub.events()
+        except (AtaAuthError, AtaCertificateError):
+            await self.async_request_refresh()  # a full read decides on reauth
+            return
         except AtaGarageError as err:
             LOGGER.debug("Change queue unavailable: %s", err)
             return
@@ -130,36 +182,57 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
             old, doors=doors, hub=self._hub_info, seen_at=seen, open_since=open_since
         )
 
-    async def _rediscover(self) -> None:
-        """The hub has no fixed address: look for it by ID and follow it."""
+    async def _rediscover(self) -> bool:
+        """The hub has no fixed address: look for it by ID and follow it.
+
+        Anyone can answer for the hub, so only its pinned certificate counts.
+        """
+        entry = self.config_entry
+        pin = entry.data[CONF_CREDENTIALS].get(CONF_HUB_FINGERPRINT)
+        if not pin:
+            return False
         try:
             found = await find(self.hub_id)
-        except OSError as err:
+            if found is None or found.ip == entry.data[CONF_HOST]:
+                return False
+            identity = await read_hub_identity(found.ip)
+        except (OSError, AtaGarageError) as err:
             LOGGER.debug("Discovery failed: %s", err)
-            return
-        entry = self.config_entry
-        if found is None or found.ip == entry.data[CONF_HOST]:
-            return
+            return False
+        if identity.fingerprint != pin:
+            LOGGER.warning(
+                "Ignored a device at %s that claims to be the hub: "
+                "its certificate is a different one",
+                found.ip,
+            )
+            return False
         LOGGER.info("Hub %s moved to %s", self.hub_id, found.ip)
         self.hass.config_entries.async_update_entry(
             entry, data={**entry.data, CONF_HOST: found.ip}
         )
         self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        self._close_certificate_question()
+        return True
 
     async def async_run(self, call: Awaitable[None]) -> None:
         """Run a hub command, turning failures into errors HA can show."""
         try:
             await call
-        except AtaCommandError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="command_refused",
-                translation_placeholders={"error": err.message},
-            ) from err
         except AtaGarageError as err:
+            if isinstance(
+                err, (AtaAuthError, AtaCertificateError, AtaNotConfirmedError)
+            ):
+                # Show where the door is now, or start reauth if still refused.
+                await self.async_request_refresh()
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
-                translation_key="command_failed",
-                translation_placeholders={"error": str(err)},
+                translation_key=next(
+                    k for t, k in COMMAND_ERRORS if isinstance(err, t)
+                ),
+                translation_placeholders={
+                    "error": err.message
+                    if isinstance(err, AtaCommandError)
+                    else str(err)
+                },
             ) from err
         await self.async_request_refresh()

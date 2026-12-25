@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from dataclasses import replace
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from aioatagarage import (
     AtaAuthError,
+    AtaCertificateError,
     AtaConnectionError,
     AtaPairingError,
     DiscoveredHub,
+    HubIdentity,
 )
 import pytest
 
@@ -18,22 +23,31 @@ try:  # Home Assistant's own test harness, 2026.11 and later
 except ImportError:  # older Home Assistant
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.ata_garage.const import CONF_CREDENTIALS, DOMAIN
+from custom_components import ata_garage
+from custom_components.ata_garage.const import (
+    CERTIFICATE_CHANGED,
+    CONF_CREDENTIALS,
+    CONF_HUB_FINGERPRINT,
+    DOMAIN,
+)
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from .conftest import CREDS, HOST, HUB_ID, FakeHub
+from .conftest import CREDS, HOST, HUB_ID, PIN, FakeHub
 
 FLOW = "custom_components.ata_garage.config_flow"
 CODE = {"activation_code": "123456", "password": "secret"}
+KNOWN = HubIdentity(hub_id=HUB_ID, fingerprint=PIN)
+CHANGED = HubIdentity(hub_id=HUB_ID, fingerprint="cd" * 32)
 
 
 @pytest.fixture
 def flow_mocks() -> Generator[dict[str, AsyncMock]]:
     with (
         patch(f"{FLOW}.read_hub_id", AsyncMock(return_value=HUB_ID)) as hub_id,
+        patch(f"{FLOW}.read_hub_identity", AsyncMock(return_value=KNOWN)) as identity,
         patch(f"{FLOW}.pair", AsyncMock(return_value=CREDS)) as pair,
         patch(
             f"{FLOW}.discover",
@@ -43,7 +57,12 @@ def flow_mocks() -> Generator[dict[str, AsyncMock]]:
         ) as discover,
         patch("custom_components.ata_garage.async_setup_entry", return_value=True),
     ):
-        yield {"hub_id": hub_id, "pair": pair, "discover": discover}
+        yield {
+            "hub_id": hub_id,
+            "identity": identity,
+            "pair": pair,
+            "discover": discover,
+        }
 
 
 async def test_user_flow(hass: HomeAssistant, flow_mocks: dict[str, AsyncMock]) -> None:
@@ -69,6 +88,7 @@ async def test_user_flow(hass: HomeAssistant, flow_mocks: dict[str, AsyncMock]) 
         (AtaAuthError("x"), "invalid_auth"),
         (AtaConnectionError("x"), "cannot_connect"),
         (AtaPairingError("x"), "pairing_failed"),
+        (AtaCertificateError("x"), "certificate_changed"),
         (RuntimeError("x"), "unknown"),
     ],
 )
@@ -86,6 +106,9 @@ async def test_user_flow_pair_errors(
         result["flow_id"], {CONF_HOST: HOST, **CODE}
     )
     assert result["errors"] == {"base": key}
+    for name in ("strings.json", "translations/en.json"):
+        texts = json.loads((Path(ata_garage.__file__).parent / name).read_text())
+        assert texts["config"]["error"][key]
 
 
 async def test_user_flow_unreachable(
@@ -139,25 +162,83 @@ async def test_reauth(
     result = await hass.config_entries.flow.async_configure(result["flow_id"], CODE)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
+    # Only the hub paired before may get the new code and password.
+    assert flow_mocks["pair"].await_args.kwargs == {"hub_fingerprint": PIN}
+
+
+async def test_reauth_meets_other_certificate(
+    hass: HomeAssistant, entry: MockConfigEntry, flow_mocks: dict[str, AsyncMock]
+) -> None:
+    result = await entry.start_reauth_flow(hass)
+    flow_mocks["pair"].side_effect = AtaCertificateError("x")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], CODE)
+    assert result["step_id"] == "certificate"
+    assert entry.data[CONF_CREDENTIALS][CONF_HUB_FINGERPRINT] == PIN
+
+
+async def test_trust_new_certificate(
+    hass: HomeAssistant, entry: MockConfigEntry, flow_mocks: dict[str, AsyncMock]
+) -> None:
+    result = await entry.start_reauth_flow(hass, data={CERTIFICATE_CHANGED: True})
+    assert result["step_id"] == "certificate"
+    assert result["description_placeholders"]["host"] == HOST
+    flow_mocks["identity"].assert_not_awaited()
+    flow_mocks["identity"].side_effect = AtaConnectionError("x")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["errors"] == {"base": "cannot_connect"}
+    flow_mocks["identity"].side_effect = None
+    flow_mocks["identity"].return_value = CHANGED
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["reason"] == "certificate_trusted"
+    assert entry.data[CONF_CREDENTIALS] == {
+        **CREDS.as_dict(),
+        CONF_HUB_FINGERPRINT: CHANGED.fingerprint,
+    }
+
+
+async def test_certificate_of_another_hub(
+    hass: HomeAssistant, entry: MockConfigEntry, flow_mocks: dict[str, AsyncMock]
+) -> None:
+    result = await entry.start_reauth_flow(hass, data={CERTIFICATE_CHANGED: True})
+    flow_mocks["identity"].return_value = replace(CHANGED, hub_id="OTHER")
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["reason"] == "wrong_hub"
+    assert entry.data[CONF_CREDENTIALS][CONF_HUB_FINGERPRINT] == PIN
+
+
+async def test_reconfigure_meets_other_certificate(
+    hass: HomeAssistant, entry: MockConfigEntry, flow_mocks: dict[str, AsyncMock]
+) -> None:
+    flow_mocks["identity"].return_value = CHANGED
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_HOST: "192.0.2.30"}
+    )
+    assert result["step_id"] == "certificate"
+    assert entry.data[CONF_HOST] == HOST
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["reason"] == "certificate_trusted"
+    assert entry.data[CONF_HOST] == "192.0.2.30"
+    assert entry.data[CONF_CREDENTIALS][CONF_HUB_FINGERPRINT] == CHANGED.fingerprint
 
 
 async def test_reconfigure(
     hass: HomeAssistant, entry: MockConfigEntry, flow_mocks: dict[str, AsyncMock]
 ) -> None:
     result = await entry.start_reconfigure_flow(hass)
-    flow_mocks["hub_id"].side_effect = AtaConnectionError("x")
+    flow_mocks["identity"].side_effect = AtaConnectionError("x")
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_HOST: "192.0.2.30"}
     )
     assert result["errors"] == {"base": "cannot_connect"}
-    flow_mocks["hub_id"].side_effect = None
-    flow_mocks["hub_id"].return_value = "OTHER"
+    flow_mocks["identity"].side_effect = None
+    flow_mocks["identity"].return_value = replace(KNOWN, hub_id="OTHER")
     result2 = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_HOST: "192.0.2.30"}
     )
     assert result2["reason"] == "wrong_hub"
     result = await entry.start_reconfigure_flow(hass)
-    flow_mocks["hub_id"].return_value = HUB_ID
+    flow_mocks["identity"].return_value = KNOWN
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_HOST: "192.0.2.30"}
     )

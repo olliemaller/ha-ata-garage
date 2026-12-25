@@ -18,8 +18,11 @@ from homeassistant.components.cover import (
     CoverEntity,
     CoverEntityFeature,
 )
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import (
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -27,7 +30,9 @@ from .const import DOMAIN, PARAMETERS
 from .coordinator import AtaConfigEntry, AtaCoordinator
 from .entity import AtaDoorEntity
 
-PARALLEL_UPDATES = 1
+# Not one at a time: Stop must not wait for Open to finish, and a command queued
+# here would not count its age. The library sends them one by one, in order.
+PARALLEL_UPDATES = 0
 SERVICE_SET_TIMING = "set_timing"
 SECONDS = vol.All(vol.Coerce(int), vol.Range(min=0, max=65535))
 
@@ -43,7 +48,21 @@ async def async_setup_entry(
     entity_platform.async_get_current_platform().async_register_entity_service(
         SERVICE_SET_TIMING,
         {vol.Optional(name): SECONDS for name in PARAMETERS},
-        "async_set_timing",
+        _async_set_timing,
+    )
+
+
+async def _async_set_timing(door: AtaDoor, call: ServiceCall) -> None:
+    """Auto-close moves the door unattended, so a user must be an administrator.
+
+    Automations have no user and may always do it.
+    """
+    if call.context.user_id:
+        user = await door.hass.auth.async_get_user(call.context.user_id)
+        if user is None or not user.is_admin:
+            raise Unauthorized(context=call.context)
+    await door.async_set_timing(
+        **{name: s for name, s in call.data.items() if name in PARAMETERS}
     )
 
 

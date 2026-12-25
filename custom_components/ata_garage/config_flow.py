@@ -7,12 +7,14 @@ from typing import Any
 
 from aioatagarage import (
     AtaAuthError,
+    AtaCertificateError,
     AtaConnectionError,
     AtaGarageError,
     Credentials,
     discover,
     pair,
     read_hub_id,
+    read_hub_identity,
 )
 
 try:  # Home Assistant 2026.10 moved its schemas to probatio.
@@ -21,6 +23,9 @@ except ImportError:  # pragma: no cover - older Home Assistant
     import voluptuous as vol  # type: ignore[no-redef]
 
 from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_RECONFIGURE,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
@@ -31,8 +36,10 @@ from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
+    CERTIFICATE_CHANGED,
     CONF_ACTIVATION_CODE,
     CONF_CREDENTIALS,
+    CONF_HUB_FINGERPRINT,
     CONF_OPEN_TOO_LONG,
     DEFAULT_OPEN_TOO_LONG,
     DOMAIN,
@@ -54,6 +61,9 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
     """Pair with a hub."""
 
     VERSION = 1
+
+    _host: str
+    """The address whose certificate the user is asked to trust."""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -88,7 +98,10 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """The hub stopped accepting the stored pairing."""
+        """The hub stopped accepting the stored pairing, or isn't the same hub."""
+        if entry_data.get(CERTIFICATE_CHANGED):
+            self._host = entry_data[CONF_HOST]
+            return await self.async_step_certificate()
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -98,7 +111,14 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         entry = self._get_reauth_entry()
         if user_input is not None:
-            creds, error = await self._pair(entry.data[CONF_HOST], user_input)
+            creds, error = await self._pair(
+                entry.data[CONF_HOST],
+                user_input,
+                entry.data[CONF_CREDENTIALS].get(CONF_HUB_FINGERPRINT, ""),
+            )
+            if error == CERTIFICATE_CHANGED:
+                self._host = entry.data[CONF_HOST]
+                return await self.async_step_certificate()
             if creds is not None and creds.hub_id != entry.unique_id:
                 error = "wrong_hub"
             elif creds is not None:
@@ -110,6 +130,50 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm", data_schema=vol.Schema(CODE_SCHEMA), errors=errors
         )
 
+    async def async_step_certificate(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The certificate isn't the pinned one: only the user can say it's fine."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            entry = (
+                self._get_reauth_entry()
+                if self.source == SOURCE_REAUTH
+                else self._get_reconfigure_entry()
+            )
+            try:
+                identity = await read_hub_identity(self._host)
+            except AtaGarageError:
+                errors["base"] = "cannot_connect"
+            else:
+                # The coordinator closes this question when the hub answers with
+                # its pinned certificate, now or during the read above.
+                if entry.state is ConfigEntryState.LOADED:
+                    await entry.runtime_data.async_refresh()
+                flows = entry.async_get_active_flows(
+                    self.hass, {SOURCE_REAUTH, SOURCE_RECONFIGURE}
+                )
+                if self.flow_id not in {flow["flow_id"] for flow in flows}:
+                    return self.async_abort(reason="certificate_not_needed")
+                if identity.hub_id != entry.unique_id:
+                    return self.async_abort(reason="wrong_hub")
+                return self.async_update_reload_and_abort(
+                    entry,
+                    data_updates={
+                        CONF_HOST: self._host,
+                        CONF_CREDENTIALS: {
+                            **entry.data[CONF_CREDENTIALS],
+                            CONF_HUB_FINGERPRINT: identity.fingerprint,
+                        },
+                    },
+                    reason="certificate_trusted",
+                )
+        return self.async_show_form(
+            step_id="certificate",
+            description_placeholders={"host": self._host},
+            errors=errors,
+        )
+
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -119,12 +183,16 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
             try:
-                hub_id = await read_hub_id(host)
+                identity = await read_hub_identity(host)
             except AtaGarageError:
                 errors["base"] = "cannot_connect"
             else:
-                await self.async_set_unique_id(hub_id)
+                await self.async_set_unique_id(identity.hub_id)
                 self._abort_if_unique_id_mismatch(reason="wrong_hub")
+                pin = entry.data[CONF_CREDENTIALS].get(CONF_HUB_FINGERPRINT)
+                if pin and identity.fingerprint != pin:
+                    self._host = host
+                    return await self.async_step_certificate()
                 return self.async_update_reload_and_abort(
                     entry, data_updates={CONF_HOST: host}
                 )
@@ -137,7 +205,7 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def _pair(
-        self, host: str, user_input: dict[str, Any]
+        self, host: str, user_input: dict[str, Any], hub_fingerprint: str = ""
     ) -> tuple[Credentials | None, str]:
         try:
             creds = await pair(
@@ -145,10 +213,15 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
                 host,
                 user_input[CONF_ACTIVATION_CODE],
                 user_input[CONF_PASSWORD],
+                hub_fingerprint=hub_fingerprint,
             )
-        except AtaAuthError:
+        except AtaAuthError as err:
+            LOGGER.warning("Pairing refused: %s", err)
             return None, "invalid_auth"
-        except AtaConnectionError:
+        except AtaCertificateError:
+            return None, CERTIFICATE_CHANGED
+        except AtaConnectionError as err:
+            LOGGER.warning("Pairing couldn't connect: %s", err)
             return None, "cannot_connect"
         except AtaGarageError as err:
             LOGGER.warning("Pairing failed: %s", err)

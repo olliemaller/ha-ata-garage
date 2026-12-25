@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import deque
+
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -36,13 +38,14 @@ class AtaActivityEvent(AtaDoorEntity, EventEntity):
     def __init__(self, coordinator: AtaCoordinator, device_id: str) -> None:
         super().__init__(coordinator, device_id, "activity")
         activity = self.door.activity
-        self._last_id = activity.log_id if activity else None
+        # Several, not just the last: an older status can still arrive late.
+        self._seen = deque([activity.log_id] if activity else [], maxlen=50)
 
     @callback
     def _handle_coordinator_update(self) -> None:
         activity = self.door.activity
-        if activity is not None and activity.log_id != self._last_id:
-            self._last_id = activity.log_id
+        if activity is not None and activity.log_id not in self._seen:
+            self._seen.append(activity.log_id)
             self._trigger_event(
                 ALERT if activity.is_alert else ACTIVITY,
                 {

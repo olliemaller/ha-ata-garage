@@ -11,7 +11,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from .coordinator import AtaConfigEntry, AtaCoordinator
 from .entity import AtaDoorEntity
 
-PARALLEL_UPDATES = 1
+# A command queued here would not count its age, see cover.py.
+PARALLEL_UPDATES = 0
 
 
 async def async_setup_entry(

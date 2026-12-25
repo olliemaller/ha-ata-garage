@@ -23,6 +23,10 @@
           "password": "Password"
         }
       },
+      "certificate": {
+        "title": "The hub's certificate changed",
+        "description": "The device at {host} says it is your hub, but its certificate isn't the one Home Assistant knows, so nothing was sent to it. This is expected only if the hub was just reset, replaced or updated. If it was, submit to trust the new certificate. If not, close this: another device may be posing as your hub. If the hub only has a new address, use Reconfigure instead."
+      },
       "reconfigure": {
         "title": "Change the hub's address",
         "data": {
@@ -31,8 +35,9 @@
       }
     },
     "error": {
-      "cannot_connect": "Can't reach a garage hub at that address.",
+      "cannot_connect": "Can't reach the hub at that address, or ATA's server. Check the address and the internet connection.",
       "invalid_auth": "The activation code or password was refused. Codes work once: make a new one in the app.",
+      "certificate_changed": "The hub's certificate changed while pairing, so pairing stopped. Check the address, make a new code in the app and try again.",
       "pairing_failed": "Pairing stopped part way. Make a new code in the app and try again.",
       "wrong_hub": "That code belongs to a different hub.",
       "unknown": "Unexpected error. The log has details."
@@ -41,6 +46,8 @@
       "already_configured": "This hub is already set up.",
       "reauth_successful": "Paired again.",
       "reconfigure_successful": "Address updated.",
+      "certificate_trusted": "The new certificate is trusted from now on.",
+      "certificate_not_needed": "The hub answered with its own certificate again, so nothing was changed.",
       "wrong_hub": "That address belongs to a different hub."
     }
   },
@@ -100,6 +107,9 @@
   },
   "exceptions": {
     "auth_failed": { "message": "The hub refused Home Assistant's pairing." },
+    "certificate_changed": { "message": "The device at the hub's address has a different certificate, so nothing was sent to it." },
+    "command_expired": { "message": "The garage hub was busy for too long, so the command was not sent. Try again." },
+    "command_unconfirmed": { "message": "The hub didn't confirm the command: {error}. The door may have moved, so check it before trying again." },
     "command_refused": { "message": "The opener refused the command: {error}. Is phone lockout on?" },
     "command_failed": { "message": "Couldn't reach the garage hub: {error}" },
     "no_timing": { "message": "Choose at least one setting to change." }
@@ -107,7 +117,7 @@
   "services": {
     "set_timing": {
       "name": "Set timing",
-      "description": "Write the opener's timing settings. The hub can't report them back, so Home Assistant can't show the current values.",
+      "description": "Write the opener's timing settings. Only administrators and automations can use it. The hub can't report them back, so Home Assistant can't show the current values.",
       "fields": {
         "light_time": { "name": "Light time", "description": "How long the light stays on after the door moves." },
         "auto_close_time": { "name": "Auto-close time", "description": "Close the door this long after it opens. 0 turns auto-close off." },
