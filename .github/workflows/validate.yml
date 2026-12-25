@@ -60,4 +60,5 @@ jobs:
       - name: Type check
         if: matrix.ha == 'latest'
         run: mypy --strict --implicit-reexport --ignore-missing-imports custom_components/ata_garage
-      - run: pytest -q --cov=custom_components.ata_garage --cov-report=term-missing --cov-fail-under=95
+      # -p loads Home Assistant before the other plugins: it fails if one imports httpx first, and their order varies.
+      - run: pytest -q -p homeassistant.const --cov=custom_components.ata_garage --cov-report=term-missing --cov-fail-under=95
