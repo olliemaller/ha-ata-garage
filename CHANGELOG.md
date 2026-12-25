@@ -2,8 +2,14 @@
 
 ## Unreleased
 
-Needs aioatagarage 0.2.0.
+Needs aioatagarage 0.2.1.
 
+- Pairing works with codes from the ATA app. They were sent to another brand's
+  server, which refused every one. The code and password now go to ATA's own
+  server, and its certificate is checked.
+- Openers of other brands with the same hub, such as B&D, can no longer be paired.
+  Existing pairings carry on.
+- A refused code or an unreachable server is written to the log.
 - The hub's certificate is pinned, and the pairing is only sent to a hub that shows
   it. Existing setups learn it the next time they connect to their configured
   address. If the certificate changes, Home Assistant asks before trusting it.

@@ -215,11 +215,13 @@ class AtaConfigFlow(ConfigFlow, domain=DOMAIN):
                 user_input[CONF_PASSWORD],
                 hub_fingerprint=hub_fingerprint,
             )
-        except AtaAuthError:
+        except AtaAuthError as err:
+            LOGGER.warning("Pairing refused: %s", err)
             return None, "invalid_auth"
         except AtaCertificateError:
             return None, CERTIFICATE_CHANGED
-        except AtaConnectionError:
+        except AtaConnectionError as err:
+            LOGGER.warning("Pairing couldn't connect: %s", err)
             return None, "cannot_connect"
         except AtaGarageError as err:
             LOGGER.warning("Pairing failed: %s", err)

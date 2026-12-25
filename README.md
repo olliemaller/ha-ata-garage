@@ -31,8 +31,8 @@
 ## Which openers?
 
 ATA openers with the built-in Wi-Fi "Smart Hub" that the ATA app controls, such
-as the Syncro V3. The hub is made by SmartDoorDevices, which also makes B&D's, so
-B&D openers with that hub should work too.
+as the Syncro V3. The hub is made by SmartDoorDevices. Other brands use it
+too, but pairing needs a code from the ATA app, so they don't work.
 
 ## What you get
 
@@ -96,7 +96,7 @@ and restart Home Assistant.
    ATA Garage**. The hub's address is filled in if it answers on your network.
 3. Enter the code and password.
 
-Pairing contacts the SmartDoorDevices cloud once, to redeem the code. After that
+Pairing contacts ATA's server once, to redeem the code. After that
 everything stays on your network.
 
 Give the hub a fixed IP address in your router. If its address changes anyway, the
@@ -105,10 +105,6 @@ integration looks for it and follows it, as long as it shows the same certificat
 Home Assistant remembers the hub's certificate and sends its pairing to nothing else.
 If the certificate changes, for example after a reset or replacement, you are asked
 under **Settings → Devices & services** before the new one is trusted.
-
-The cloud call doesn't verify the server's certificate
-([why](https://github.com/olliemaller/aioatagarage/blob/main/docs/protocol.md#pairing)),
-so pair on a network you trust.
 
 ## Automations
 
