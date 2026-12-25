@@ -73,6 +73,8 @@ class FakeHub:
         self.fail: Exception | None = None
         self.fail_events: Exception | None = None
         self.fail_command: Exception | None = None
+        self.log_entries: list[Activity] = []
+        self.fail_log: Exception | None = None
         self.info: HubInfo | None = HubInfo(
             name="Home",
             serial_number="51001C00",
@@ -99,6 +101,12 @@ class FakeHub:
             raise self.fail_events
         out, self.queue = self.queue, []
         return out
+
+    async def log(self, device_id: str) -> list[Activity]:
+        self.reads.append("log")
+        if self.fail_log:
+            raise self.fail_log
+        return self.log_entries
 
     def _record(self, name: str, *args: Any) -> Any:
         async def run() -> None:

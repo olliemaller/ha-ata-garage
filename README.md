@@ -46,7 +46,12 @@ For each door:
 | Buttons | Your partial-open presets, named as in the app (Pet, Parcel...) |
 | Door state | Open, closed, opening, closing, partly open |
 | Last activity | The hub's own words, such as "Closed by Remote control" |
-| Activity event | Fires on every new activity, as `activity` or `alert`, for automations |
+| Last opened, Last closed | When, from the hub's activity log |
+| Last used by | What moved the door last, such as "Remote control" or a phone's name |
+| Opened today | Times the door has opened since midnight |
+| Open for | Minutes since the door left the closed position, 0 while closed |
+| Hub alert | The latest notice or alert in the hub's log |
+| Activity event | Fires as `opening`, `opened`, `closing`, `closed`, `stopped`, `alert`, or `activity` for anything else |
 | Problem | On while the hub reports a warning for the door. The hub's words are in the `messages` attribute. |
 | Open too long | On once the door has been open longer than you choose (15 minutes by default, 0 turns it off) |
 

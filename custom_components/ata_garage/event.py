@@ -8,6 +8,7 @@ from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from .activity import CLOSED, CLOSING, OPENED, OPENING, STOPPED, parse
 from .coordinator import AtaConfigEntry, AtaCoordinator
 from .entity import AtaDoorEntity
 
@@ -26,30 +27,38 @@ async def async_setup_entry(
 
 
 class AtaActivityEvent(AtaDoorEntity, EventEntity):
-    """Fires once per new entry in the door's activity log.
+    """Fires once per step in the door's activity log.
 
     The hub reports only its latest entry, so two actions within one poll
-    can show as one event.
+    can show as one event. It rewrites the entry when the door arrives
+    ("Closing", then "Closed"), so the wording counts as well as the ID.
     """
 
-    _attr_event_types = [ACTIVITY, ALERT]
+    _attr_event_types = [OPENING, OPENED, CLOSING, CLOSED, STOPPED, ACTIVITY, ALERT]
     _attr_translation_key = "activity"
 
     def __init__(self, coordinator: AtaCoordinator, device_id: str) -> None:
         super().__init__(coordinator, device_id, "activity")
         activity = self.door.activity
         # Several, not just the last: an older status can still arrive late.
-        self._seen = deque([activity.log_id] if activity else [], maxlen=50)
+        self._seen = deque(
+            [(activity.log_id, activity.text)] if activity else [], maxlen=50
+        )
 
     @callback
     def _handle_coordinator_update(self) -> None:
         activity = self.door.activity
-        if activity is not None and activity.log_id not in self._seen:
-            self._seen.append(activity.log_id)
+        if (
+            activity is not None
+            and (step := (activity.log_id, activity.text)) not in self._seen
+        ):
+            self._seen.append(step)
+            kind, used_by = parse(activity)
             self._trigger_event(
-                ALERT if activity.is_alert else ACTIVITY,
+                ALERT if activity.is_alert else kind or ACTIVITY,
                 {
                     "text": activity.text,
+                    "used_by": used_by,
                     "source": activity.source,
                     "log_id": activity.log_id,
                 },
