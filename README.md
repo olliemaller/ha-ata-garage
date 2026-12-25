@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=olliemaller&repository=ha-ata-garage&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in HACS"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=olliemaller&repository=ha-ata-garage&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in the Marketplace"></a>
   &nbsp;
   <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=ata_garage"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add integration"></a>
 </p>
@@ -81,7 +81,14 @@ hub's change queue every two seconds and every door every 30 seconds.
 
 ## Installation
 
-### HACS
+### Marketplace (Home Assistant 2026.11 and later)
+
+1. Select **Open in the Marketplace** above. Or go to **Settings → Marketplace**, select
+   **Add from link** and enter `olliemaller/ha-ata-garage`. Adding from a link needs
+   GitHub connected; the Marketplace asks for it.
+2. Open **ATA Garage**, select **Install** and restart Home Assistant.
+
+### HACS (older versions)
 
 1. Open HACS, choose **Custom repositories**, and add
    `https://github.com/olliemaller/ha-ata-garage` as an **Integration**.
