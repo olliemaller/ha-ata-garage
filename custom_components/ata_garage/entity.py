@@ -42,7 +42,7 @@ class AtaDoorEntity(CoordinatorEntity[AtaCoordinator]):
             name=coordinator.data.doors[device_id].name or "Garage door",
             manufacturer="ATA",
             model="Garage door opener",
-            **parent,  # type: ignore[typeddict-item]
+            **parent,  # type: ignore[typeddict-item,unused-ignore]
         )
 
     @property
