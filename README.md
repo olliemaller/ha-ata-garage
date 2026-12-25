@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=olliemaller&repository=ha-ata-garage&category=integration"><img src="https://my.home-assistant.io/badges/hacs_repository.svg" alt="Open in the Marketplace"></a>
+  <a href="https://my.home-assistant.io/redirect/hacs_repository/?owner=olliemaller&repository=ha-ata-garage&category=integration"><img src="https://my.home-assistant.io/badges/marketplace_repository.svg" alt="Open in the Marketplace"></a>
   &nbsp;
   <a href="https://my.home-assistant.io/redirect/config_flow_start/?domain=ata_garage"><img src="https://my.home-assistant.io/badges/config_flow_start.svg" alt="Add integration"></a>
 </p>
