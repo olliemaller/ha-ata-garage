@@ -74,6 +74,11 @@
         "state_attributes": {
           "event_type": {
             "state": {
+              "opening": "Opening",
+              "opened": "Opened",
+              "closing": "Closing",
+              "closed": "Closed",
+              "stopped": "Stopped",
               "activity": "Activity",
               "alert": "Alert"
             }
@@ -96,7 +101,13 @@
           "unknown": "Unknown"
         }
       },
+      "hub_alert": { "name": "Hub alert" },
       "last_activity": { "name": "Last activity" },
+      "last_closed": { "name": "Last closed" },
+      "last_opened": { "name": "Last opened" },
+      "last_used_by": { "name": "Last used by" },
+      "open_for": { "name": "Open for" },
+      "opened_today": { "name": "Opened today" },
       "wifi_signal": { "name": "Wi-Fi signal" }
     },
     "switch": {

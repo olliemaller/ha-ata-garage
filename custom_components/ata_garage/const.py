@@ -28,6 +28,10 @@ EVENT_INTERVAL = timedelta(seconds=2)
 """Drain of the hub's change queue, so wall-button and remote presses show fast."""
 HUB_INFO_INTERVAL = 600.0
 """Seconds between reads of the hub's name, firmware and Wi-Fi signal."""
+LOG_TIMEOUT = 3.0
+"""Seconds a log read may take. Commands wait for it, and expire after 10 s."""
+LOG_RETRY_INTERVAL = 600.0
+"""Seconds to leave the log alone after a failed read."""
 REDISCOVER_AFTER_FAILURES = 3
 """Look for the hub at a new address after every this many failed polls."""
 

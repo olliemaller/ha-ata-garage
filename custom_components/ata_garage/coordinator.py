@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 import time
 
 from aioatagarage import (
+    Activity,
     AtaAuthError,
     AtaCertificateError,
     AtaCommandError,
@@ -33,12 +35,15 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .activity import CLOSED, OPENED, OPENING, parse, when
 from .const import (
     CERTIFICATE_CHANGED,
     CONF_CREDENTIALS,
     CONF_HUB_FINGERPRINT,
     DOMAIN,
     HUB_INFO_INTERVAL,
+    LOG_RETRY_INTERVAL,
+    LOG_TIMEOUT,
     LOGGER,
     POLL_INTERVAL,
     REDISCOVER_AFTER_FAILURES,
@@ -67,6 +72,27 @@ class AtaData:
     """time.monotonic() when each door's status arrived (for moving doors)."""
     open_since: dict[str, datetime] = field(default_factory=dict)
     """When each door that isn't closed last left the closed position."""
+    log: dict[str, tuple[Activity, ...]] = field(default_factory=dict)
+    """Each door's activity log, newest first. Missing until it has been read."""
+
+
+def _newest_first(log: list[Activity]) -> tuple[Activity, ...]:
+    """By ID, which only ever grows: the hub lists its notices (ID 0) first."""
+    return tuple(sorted(log, key=lambda a: a.log_id, reverse=True))
+
+
+def _opened_at(log: tuple[Activity, ...]) -> datetime | None:
+    """When the door last left the closed position, if the log says so plainly."""
+    opened = None
+    for entry in log:
+        kind, _ = parse(entry)
+        if kind == CLOSED:
+            return opened
+        if kind is None and not entry.is_alert:
+            return None  # it may have closed: don't raise a false alarm
+        if kind in (OPENED, OPENING) and (opened := when(entry)) is None:
+            return None
+    return None
 
 
 class AtaCoordinator(DataUpdateCoordinator[AtaData]):
@@ -88,8 +114,12 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
         )
         self.hub = hub
         self.hub_id = str(entry.unique_id)
+        self.hub_device_id = ""  # set once the hub's device is registered
         self._hub_info: HubInfo | None = None
         self._hub_info_at = -HUB_INFO_INTERVAL
+        self._logs: dict[str, tuple[Activity, ...]] = {}
+        self._log_read_at: dict[str, Activity | None] = {}
+        self._log_retry_at = 0.0
         self._failures = 0
         self._draining = False
 
@@ -102,6 +132,8 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
             LOGGER.debug("Change queue unavailable: %s", err)
         try:
             await self._update_hub_info()
+            if self.data is not None:
+                await self._update_logs(self.data.doors)
             doors = await self.hub.doors()
         except AtaAuthError as err:
             self._close_certificate_question()  # or it blocks pairing again
@@ -123,6 +155,8 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
             raise UpdateFailed(str(err)) from err
         self._failures = 0
         self._close_certificate_question()
+        if self.data is None:
+            await self._update_logs(doors)
         return self._merge(doors, replace_all=True)
 
     def _close_certificate_question(self) -> None:
@@ -142,6 +176,28 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
                 LOGGER.debug("Hub info unavailable: %s", err)
             else:
                 self._hub_info_at = time.monotonic()
+
+    async def _update_logs(self, doors: dict[str, DoorStatus]) -> None:
+        """Read the log of each door that has done something since the last read."""
+        for device_id, door in doors.items():
+            if time.monotonic() < self._log_retry_at:
+                return
+            if (
+                device_id in self._log_read_at
+                and self._log_read_at[device_id] == door.activity
+            ):
+                continue
+            try:
+                async with asyncio.timeout(LOG_TIMEOUT):
+                    log = await self.hub.log(device_id)
+            except (AtaGarageError, TimeoutError) as err:
+                LOGGER.debug("Activity log unavailable: %r", err)
+                log = []
+            if not log:  # a refusal looks like an empty log: keep what is known
+                self._log_retry_at = time.monotonic() + LOG_RETRY_INTERVAL
+                return
+            self._log_read_at[device_id] = door.activity
+            self._logs[device_id] = _newest_first(log)
 
     async def async_drain(self, _now: datetime | None = None) -> None:
         """Apply queued changes (button presses, remotes, door movement)."""
@@ -170,16 +226,31 @@ class AtaCoordinator(DataUpdateCoordinator[AtaData]):
         open_since = {} if old is None else dict(old.open_since)
         now = time.monotonic()
         for device_id, door in fresh.items():
+            log = self._logs.get(device_id)
+            if log is not None and (latest := door.activity) is not None:
+                # The hub rewrites an entry as the door goes ("Closing", "Closed").
+                log = _newest_first(
+                    [latest, *(a for a in log if a.log_id != latest.log_id)]
+                )
+                self._logs[device_id] = log
             doors[device_id] = door
             seen[device_id] = now
             if door.state is DoorState.CLOSED:
                 open_since.pop(device_id, None)
             elif door.state is not DoorState.UNKNOWN:
-                open_since.setdefault(device_id, dt_util.utcnow())
+                since = dt_util.utcnow()
+                if old is None and (opened := _opened_at(log or ())):
+                    since = min(since, opened)  # it was open before the restart
+                open_since.setdefault(device_id, since)
         if old is None:
-            return AtaData(doors, self._hub_info, seen, open_since)
+            return AtaData(doors, self._hub_info, seen, open_since, dict(self._logs))
         return replace(
-            old, doors=doors, hub=self._hub_info, seen_at=seen, open_since=open_since
+            old,
+            doors=doors,
+            hub=self._hub_info,
+            seen_at=seen,
+            open_since=open_since,
+            log=dict(self._logs),
         )
 
     async def _rediscover(self) -> bool:

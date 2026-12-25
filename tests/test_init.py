@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator
 from dataclasses import replace
 from datetime import timedelta
@@ -39,8 +40,9 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from .conftest import CREDS, DOOR, HOST, HUB_ID, PIN, FakeHub, make_door
 
@@ -67,7 +69,10 @@ def reauth_steps(hass: HomeAssistant) -> list[str]:
 
 
 async def test_setup_and_unload(
-    hass: HomeAssistant, loaded: MockConfigEntry, device_registry: dr.DeviceRegistry
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    device_registry: dr.DeviceRegistry,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     hub = next(
         d
@@ -75,6 +80,10 @@ async def test_setup_and_unload(
         if (DOMAIN, HUB_ID) in d.identifiers
     )
     assert hub.sw_version == "FW101-123"
+    door = er.async_get(hass).async_get("cover.garage")
+    assert device_registry.async_get(door.device_id).via_device_id == hub.id
+    setup_log = [r.getMessage() for r in caplog.get_records("setup")]
+    assert not [m for m in setup_log if "deprecated" in m]
     assert hass.states.get("cover.garage").state == "closed"
     assert await hass.config_entries.async_unload(loaded.entry_id)
     assert loaded.state is ConfigEntryState.NOT_LOADED
@@ -467,7 +476,7 @@ async def test_activity_event(
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get("event.garage_activity").attributes["event_type"] == (
-        "activity"
+        "closed"
     )
     activity = hass.states.get("sensor.garage_last_activity")
     assert activity.state == "Closed"
@@ -504,6 +513,210 @@ async def test_old_activity_does_not_fire_again(
         await hass.async_block_till_done()
     assert fired == ["Opened", "Closed"]
     async_unsub()
+
+
+async def test_activity_event_types(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
+) -> None:
+    """The hub rewrites "Closing" to "Closed" under the same ID."""
+    fired: list[tuple[str, str | None]] = []
+    unsub = async_track_state_change_event(
+        hass,
+        "event.garage_activity",
+        lambda event: fired.append(
+            (
+                event.data["new_state"].attributes["event_type"],
+                event.data["new_state"].attributes["used_by"],
+            )
+        ),
+    )
+    for log_id, text in (
+        (2, "Opening by Remote control"),
+        (2, "Open by Remote control"),
+        (3, "Closing by  Home Assistant"),
+        (4, "Stopped by  Home Assistant"),
+        (5, "Closed by Close input"),
+        (6, "Phone added"),
+    ):
+        fake_hub.queue = [
+            make_door(activity=Activity(text=text, log_id=log_id, time_ms=0))
+        ]
+        await loaded.runtime_data.async_drain()
+        await hass.async_block_till_done()
+    assert fired == [
+        ("opening", "Remote control"),
+        ("opened", "Remote control"),
+        ("closing", "Home Assistant"),
+        ("stopped", "Home Assistant"),
+        ("closed", "Close input"),
+        ("activity", None),
+    ]
+    unsub()
+
+
+def at(moment: str) -> int:
+    parsed = dt_util.parse_datetime(moment)
+    assert parsed
+    return int(parsed.timestamp() * 1000)
+
+
+def value(hass: HomeAssistant, key: str) -> str:
+    return hass.states.get(f"sensor.garage_{key}").state
+
+
+async def test_log_sensors(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    fake_hub: FakeHub,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    await hass.config.async_set_time_zone("Australia/Melbourne")
+    freezer.move_to("2026-12-24T23:00:00Z")  # 10:00 on the 25th there
+    opening = Activity(
+        text="Opening by Remote control", log_id=40, time_ms=at("2026-12-24T22:48:30Z")
+    )
+    fake_hub.door = make_door(position=60, activity=opening)
+    fake_hub.log_entries = [
+        Activity(text="Update coming", log_id=0, time_ms=0, alert=2),
+        opening,
+        Activity(
+            text="Closed by Close input", log_id=30, time_ms=at("2026-12-24T13:30:00Z")
+        ),
+        Activity(
+            text="Open by Open input", log_id=20, time_ms=at("2026-12-24T13:20:00Z")
+        ),
+        Activity(
+            text="Open by Open input", log_id=10, time_ms=at("2026-12-24T12:50:00Z")
+        ),  # the 24th
+    ]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert value(hass, "last_opened") == "2026-12-24T22:48:30+00:00"
+    assert value(hass, "last_closed") == "2026-12-24T13:30:00+00:00"
+    assert value(hass, "last_used_by") == "Remote control"
+    assert value(hass, "opened_today") == "2"
+    assert value(hass, "hub_alert") == "Update coming"
+    assert value(hass, "open_for") == "11"  # from the log, not from the restart
+
+    # A finished move rewrites its entry, so it isn't counted twice.
+    arrived = Activity(
+        text="Open by Remote control", log_id=40, time_ms=at("2026-12-24T22:48:45Z")
+    )
+    fake_hub.queue = [make_door(position=100, activity=arrived)]
+    await entry.runtime_data.async_drain()
+    await hass.async_block_till_done()
+    assert value(hass, "opened_today") == "2"
+
+    closed = Activity(
+        text="Closed by  Home Assistant", log_id=50, time_ms=at("2026-12-24T23:01:00Z")
+    )
+    fake_hub.queue = [make_door(activity=closed)]
+    await entry.runtime_data.async_drain()
+    await hass.async_block_till_done()
+    assert value(hass, "last_closed") == "2026-12-24T23:01:00+00:00"
+    assert value(hass, "last_used_by") == "Home Assistant"
+    assert value(hass, "open_for") == "0"
+
+    fake_hub.door = make_door(activity=closed)
+    freezer.move_to("2026-12-25T13:00:30Z")  # past midnight there
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert value(hass, "opened_today") == "0"
+    assert (
+        hass.states.get("sensor.garage_opened_today").attributes["last_reset"]
+        == "2026-12-26T00:00:00+11:00"
+    )
+
+
+async def test_log_is_read_only_after_activity(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_hub: FakeHub
+) -> None:
+    coordinator = loaded.runtime_data
+    coordinator._log_retry_at = 0
+    opened = Activity(text="Open by Remote control", log_id=2, time_ms=0)
+    fake_hub.log_entries = [opened]
+    fake_hub.reads.clear()
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert fake_hub.reads.count("log") == 1
+    fake_hub.door = make_door(activity=opened)
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert fake_hub.reads.count("log") == 2
+    assert fake_hub.reads[-1] == "doors"  # nothing older lands on top of it
+
+
+@pytest.mark.parametrize("failure", ["error", "hang", "empty"])
+async def test_log_read_fails(
+    hass: HomeAssistant, entry: MockConfigEntry, fake_hub: FakeHub, failure: str
+) -> None:
+    """The door keeps working, what is known stays, and the hub is left alone."""
+    closed_at = "2026-12-01T00:00:00+00:00"
+    first = Activity(text="Closed by Remote control", log_id=1, time_ms=at(closed_at))
+    fake_hub.door = make_door(activity=first)
+    fake_hub.log_entries = [first]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    if failure == "error":
+        fake_hub.fail_log = AtaConnectionError("busy")
+    elif failure == "empty":
+        fake_hub.log_entries = []
+    else:
+
+        async def hang(_device_id: str) -> list[Activity]:
+            fake_hub.reads.append("log")
+            await asyncio.sleep(60)
+            return []
+
+        fake_hub.log = hang  # type: ignore[method-assign]
+    fake_hub.door = make_door(
+        position=100,
+        activity=Activity(text="Open by Open input", log_id=2, time_ms=0),
+    )
+    fake_hub.reads.clear()
+    with patch(f"{INTEGRATION}.coordinator.LOG_TIMEOUT", 0.01):
+        async with asyncio.timeout(1):
+            for _ in range(4):
+                await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert fake_hub.reads.count("log") == 1
+    assert hass.states.get("cover.garage").state == "open"
+    assert value(hass, "last_used_by") == "Open input"
+    assert value(hass, "last_closed") == closed_at
+
+
+@pytest.mark.parametrize(
+    ("text", "time_ms"),
+    [
+        ("Auto shut", 1_798_000_000_000),  # wording nobody has seen yet
+        ("Open by Remote control", 60_000),  # the hub's clock isn't set
+    ],
+)
+async def test_unclear_log_raises_no_alarm(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    fake_hub: FakeHub,
+    text: str,
+    time_ms: int,
+) -> None:
+    latest = Activity(text=text, log_id=9, time_ms=time_ms)
+    fake_hub.door = make_door(position=100, activity=latest)
+    fake_hub.log_entries = [
+        latest,
+        Activity(
+            text="Open by Remote control", log_id=8, time_ms=at("2026-12-01T00:00:00Z")
+        ),
+        Activity(
+            text="Closed by Remote control",
+            log_id=7,
+            time_ms=at("2026-11-30T00:00:00Z"),
+        ),
+    ]
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert value(hass, "open_for") == "0"
+    assert hass.states.get("binary_sensor.garage_open_too_long").state == "off"
 
 
 async def test_door_removed(

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0
+
+Released 25 December 2026.
+
+- New sensors for each door: Last opened, Last closed, Last used by, Opened today,
+  Open for and Hub alert.
+- **Changed:** the Activity event now fires as `opening`, `opened`, `closing`,
+  `closed` or `stopped`. `activity` is left for everything else, so update
+  automations that wait for it. `alert` works as before.
+- The Activity event also fires when the door finishes moving. The hub rewrites its
+  latest entry then, which was missed.
+- "Open too long" keeps counting over a restart instead of starting again.
+- Fixed the `via_device` deprecation warnings Home Assistant logged at every start.
+- Open, stop and close have now been tried on a real hub and door.
+
 ## 0.2.0
 
 Released 25 December 2026. Pairing and reading the door have been tried on a real hub.
@@ -7,7 +22,7 @@ The door commands have only been tested against a simulated one so far, so watch
 door the first time you use them.
 
 - Pairing works with codes from the ATA app. They were sent to another brand's
-  server, which refused every one. The code and password now go to ATA's own
+  server, which refused them. The code and password now go to ATA's own
   server, and its certificate is checked.
 - Openers of other brands with the same hub, such as B&D, can no longer be paired.
   Existing pairings carry on.

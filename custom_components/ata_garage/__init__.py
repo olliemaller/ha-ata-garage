@@ -40,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AtaConfigEntry) -> bool:
     entry.runtime_data = coordinator
 
     info = coordinator.data.hub
-    dr.async_get(hass).async_get_or_create(
+    hub_device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, coordinator.hub_id)},
         connections=(
@@ -55,6 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AtaConfigEntry) -> bool:
         sw_version=info.firmware if info and info.firmware else None,
         configuration_url=None,
     )
+    coordinator.hub_device_id = hub_device.id
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(
