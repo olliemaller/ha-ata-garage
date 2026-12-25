@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
-Needs aioatagarage 0.2.1.
+Released 25 December 2026. Pairing and reading the door have been tried on a real hub.
+The door commands have only been tested against a simulated one so far, so watch the
+door the first time you use them.
 
 - Pairing works with codes from the ATA app. They were sent to another brand's
   server, which refused every one. The code and password now go to ATA's own
