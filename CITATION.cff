@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please credit it like this."
+title: ha-ata-garage
+type: software
+authors:
+  - family-names: Maller
+    given-names: Oliver
+    website: https://maller.com.au
+repository-code: https://github.com/olliemaller/ha-ata-garage
+license: MIT
